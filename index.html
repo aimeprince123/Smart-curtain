@@ -1,356 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Curtain System Project Profile</title>
 
-#include <WiFi.h>
-#include <WebServer.h>
-#include <Wire.h>
-#include <RTClib.h>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap');
 
-// WIFI DASHBOARD
-const char* ssid = "SmartCurtain";
-const char* password = "12345678";
-
-WebServer server(80);
-RTC_DS3231 rtc;
-
-// ESP32 PINS
-const int LDR_PIN = 34;
-
-const int IN1 = 26;
-const int IN2 = 27;
-const int ENA = 25;
-
-const int RELAY_PIN = 23;
-
-const int OPEN_LIMIT = 32;
-const int CLOSE_LIMIT = 33;
-
-// SETTINGS
-int lightThreshold = 2000;
-
-// Change these times to suit your schedule
-const int OPEN_HOUR = 7;
-const int CLOSE_HOUR = 18;
-
-// STATES
-enum CurtainState {
-  STOPPED,
-  OPENING,
-  CLOSING
-};
-
-CurtainState motorState = STOPPED;
-
-bool automaticMode = true;
-bool lampOn = false;
-
-String message = "System Ready";
-
-// LIMIT SWITCHES
-// NC contact: COM to GND, NC to GPIO.
-// INPUT_PULLUP means HIGH indicates the switch is activated.
-bool openLimitActivated() {
-  return digitalRead(OPEN_LIMIT) == HIGH;
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    scroll-behavior: smooth;
 }
 
-bool closeLimitActivated() {
-  return digitalRead(CLOSE_LIMIT) == HIGH;
+body {
+    font-family: 'Poppins', Arial, sans-serif;
+    background: linear-gradient(135deg, #eaf2ff, #f5f8fc);
+    color: #263449;
+    line-height: 1.8;
+    padding: 25px 15px;
 }
 
-// MOTOR CONTROL
-void stopMotor() {
-  digitalWrite(IN1, LOW);
-  digitalWrite(IN2, LOW);
-  digitalWrite(ENA, LOW);
-
-  motorState = STOPPED;
+.container {
+    max-width: 1100px;
+    margin: 20px auto;
+    padding: 50px;
+    background: white;
+    border-radius: 18px;
+    box-shadow: 0 15px 45px rgba(18,60,105,0.12);
 }
 
-void openCurtain() {
-  if (openLimitActivated()) {
-    stopMotor();
-    message = "Curtain already fully OPEN";
-    return;
-  }
-
-  digitalWrite(IN1, HIGH);
-  digitalWrite(IN2, LOW);
-  digitalWrite(ENA, HIGH);
-
-  motorState = OPENING;
-  message = "Curtain is OPENING";
+.cover {
+    min-height: 750px;
+    padding: 55px 35px;
+    border: 3px solid #123c69;
+    border-radius: 15px;
+    background: linear-gradient(145deg,#fff,#edf5ff);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    margin-bottom: 55px;
+    position: relative;
+    overflow: hidden;
 }
 
-void closeCurtain() {
-  if (closeLimitActivated()) {
-    stopMotor();
-    message = "Curtain already fully CLOSED";
-    return;
-  }
-
-  digitalWrite(IN1, LOW);
-  digitalWrite(IN2, HIGH);
-  digitalWrite(ENA, HIGH);
-
-  motorState = CLOSING;
-  message = "Curtain is CLOSING";
+.cover::before {
+    content: "";
+    position: absolute;
+    width: 250px;
+    height: 250px;
+    background: rgba(18,60,105,0.06);
+    border-radius: 50%;
+    top: -100px;
+    right: -80px;
 }
 
-// RELAY CONTROL
-void setLamp(bool state) {
-  lampOn = state;
-
-  // Assumes an active-HIGH relay module.
-  digitalWrite(RELAY_PIN, lampOn ? HIGH : LOW);
+.cover h1 {
+    font-size: 42px;
+    font-weight: 800;
+    color: #123c69;
+    letter-spacing: 2px;
+    margin: 25px 0;
 }
 
-// SAFETY MONITOR
-void checkLimitSwitches() {
-
-  if (motorState == OPENING && openLimitActivated()) {
-    stopMotor();
-    message = "OPEN LIMIT REACHED - MOTOR STOPPED";
-  }
-
-  if (motorState == CLOSING && closeLimitActivated()) {
-    stopMotor();
-    message = "CLOSE LIMIT REACHED - MOTOR STOPPED";
-  }
+.cover h2 {
+    font-size: 21px;
+    color: #345b85;
+    margin: 15px 0;
 }
 
-// AUTOMATIC CONTROL
-void automaticControl() {
-
-  if (!automaticMode) return;
-
-  DateTime now = rtc.now();
-
-  int hourNow = now.hour();
-
-  int lightValue = analogRead(LDR_PIN);
-
-  // Open at scheduled morning time
-  if (hourNow == OPEN_HOUR &&
-      motorState == STOPPED &&
-      !openLimitActivated() &&
-      !closeLimitActivated()) {
-    openCurtain();
-  }
-
-  // Close at scheduled evening time
-  if (hourNow == CLOSE_HOUR &&
-      motorState == STOPPED &&
-      !closeLimitActivated() &&
-      !openLimitActivated()) {
-    closeCurtain();
-  }
-
-  // Lamp ON when environment is dark
-  if (lightValue < lightThreshold) {
-    setLamp(true);
-  } else {
-    setLamp(false);
-  }
+.cover h3 {
+    color: #123c69;
+    font-size: 22px;
+    margin-top: 30px;
 }
 
-// DASHBOARD PAGE
-String dashboard() {
-
-  String state;
-
-  if (motorState == OPENING) state = "OPENING";
-  else if (motorState == CLOSING) state = "CLOSING";
-  else state = "STOPPED";
-
-  String html = R"rawliteral(
-  <!DOCTYPE html>
-  <html>
-  <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Smart Curtain Dashboard</title>
-
-    <style>
-      body {
-        font-family: Arial;
-        background: #eaf2ff;
-        text-align: center;
-        padding: 20px;
-      }
-
-      .card {
-        background: white;
-        padding: 25px;
-        border-radius: 15px;
-        max-width: 400px;
-        margin: auto;
-        box-shadow: 0 3px 15px #aaa;
-      }
-
-      h1 { color: #123c69; }
-
-      button {
-        width: 90%;
-        padding: 15px;
-        margin: 8px;
-        border: none;
-        border-radius: 10px;
-        font-size: 17px;
-        color: white;
-        cursor: pointer;
-      }
-
-      .open { background: #159447; }
-      .close { background: #2476b8; }
-      .stop { background: #d62828; }
-      .auto { background: #7448a8; }
-      .lamp { background: #d69e00; }
-    </style>
-  </head>
-
-  <body>
-    <div class="card">
-      <h1>SMART CURTAIN</h1>
-      <h3>ESP32 Control Dashboard</h3>
-
-      <h2>Motor Status: %STATE%</h2>
-      <p>System message: %MESSAGE%</p>
-
-      <p>Light level: %LIGHT%</p>
-      <p>Lamp: %LAMP%</p>
-      <p>Mode: %MODE%</p>
-
-      <hr>
-
-      <button class="open" onclick="location.href='/open'">
-        OPEN CURTAIN
-      </button>
-
-      <button class="close" onclick="location.href='/close'">
-        CLOSE CURTAIN
-      </button>
-
-      <button class="stop" onclick="location.href='/stop'">
-        STOP MOTOR
-      </button>
-
-      <button class="auto" onclick="location.href='/auto'">
-        AUTOMATIC MODE
-      </button>
-
-      <button class="lamp" onclick="location.href='/lamp'">
-        TOGGLE LAMP
-      </button>
-
-      <p>Refresh the page to update system status.</p>
-    </div>
-  </body>
-  </html>
-  )rawliteral";
-
-  html.replace("%STATE%", state);
-  html.replace("%MESSAGE%", message);
-  html.replace("%LIGHT%", String(analogRead(LDR_PIN)));
-  html.replace("%LAMP%", lampOn ? "ON" : "OFF");
-  html.replace("%MODE%", automaticMode ? "AUTOMATIC" : "MANUAL");
-
-  return html;
+.cover p {
+    color: #52657d;
+    text-align: center;
 }
 
-// WEB SERVER ROUTES
-void setupWebServer() {
-
-  server.on("/", []() {
-    server.send(200, "text/html", dashboard());
-  });
-
-  server.on("/open", []() {
-    automaticMode = false;
-    openCurtain();
-    server.sendHeader("Location", "/");
-    server.send(303);
-  });
-
-  server.on("/close", []() {
-    automaticMode = false;
-    closeCurtain();
-    server.sendHeader("Location", "/");
-    server.send(303);
-  });
-
-  server.on("/stop", []() {
-    stopMotor();
-    message = "Motor stopped by user";
-    server.sendHeader("Location", "/");
-    server.send(303);
-  });
-
-  server.on("/auto", []() {
-    automaticMode = true;
-    message = "Automatic mode enabled";
-    server.sendHeader("Location", "/");
-    server.send(303);
-  });
-
-  server.on("/lamp", []() {
-    setLamp(!lampOn);
-    server.sendHeader("Location", "/");
-    server.send(303);
-  });
-
-  server.begin();
+.members {
+    width: 85%;
+    max-width: 500px;
+    background: white;
+    border-left: 6px solid #123c69;
+    border-radius: 10px;
+    padding: 25px 35px;
+    margin-top: 25px;
+    text-align: left;
+    box-shadow: 0 8px 25px rgba(18,60,105,0.08);
 }
 
-// SETUP
-void setup() {
+.members ol {
+    margin-left: 25px;
+}
 
-  Serial.begin(115200);
+.members li {
+    padding: 5px 0;
+    color: #263449;
+    font-weight: 500;
+}
 
-  pinMode(IN1, OUTPUT);
-  pinMode(IN2, OUTPUT);
-  pinMode(ENA, OUTPUT);
+.section-title {
+    font-size: 24px;
+    font-weight: 700;
+    color: #123c69;
+    border-left: 6px solid #2c80c5;
+    border-bottom: 2px solid #dce8f5;
+    padding: 10px 15px;
+    margin-top: 50px;
+    margin-bottom: 25px;
+    background: linear-gradient(to right,#edf5ff,#fff);
+    border-radius: 5px;
+}
 
-  pinMode(RELAY_PIN, OUTPUT);
+h3 {
+    color: #1c5488;
+    font-size: 19px;
+    margin: 25px 0 12px;
+}
 
-  pinMode(OPEN_LIMIT, INPUT_PULLUP);
-  pinMode(CLOSE_LIMIT, INPUT_PULLUP);
+p {
+    font-size: 15px;
+    color: #48576b;
+    text-align: justify;
+    margin-bottom: 18px;
+}
 
-  pinMode(LDR_PIN, INPUT);
+ul, ol {
+    margin-left: 30px;
+    margin-bottom: 25px;
+}
 
-  stopMotor();
-  setLamp(false);
+li {
+    padding-left: 5px;
+    margin-bottom: 12px;
+    color: #48576b;
+}
 
-  Wire.begin(21, 22);
+li::marker {
+    color: #2c80c5;
+    font-weight: bold;
+}
 
-  if (!rtc.begin()) {
-    Serial.println("RTC NOT FOUND!");
-    message = "RTC ERROR";
-    while (true) {
-      stopMotor();
-      delay(1000);
+.equipment-gallery {
+    display: grid;
+    grid-template-columns: repeat(2,1fr);
+    gap: 25px;
+    margin-top: 30px;
+}
+
+.equipment-card {
+    background: white;
+    border: 1px solid #e2eaf3;
+    border-radius: 15px;
+    padding: 20px;
+    text-align: center;
+    box-shadow: 0 6px 20px rgba(18,60,105,0.07);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    break-inside: avoid;
+}
+
+.equipment-card:hover {
+    transform: translateY(-7px);
+    box-shadow: 0 12px 30px rgba(18,60,105,0.14);
+}
+
+.equipment-card img {
+    width: 100%;
+    height: 210px;
+    object-fit: contain;
+    background: #f5f8fc;
+    border-radius: 10px;
+    padding: 10px;
+}
+
+.equipment-card h3 {
+    color: #123c69;
+    font-size: 18px;
+    margin: 18px 0 10px;
+}
+
+.equipment-card p {
+    font-size: 14px;
+    text-align: center;
+    color: #64748b;
+}
+
+.safety-label {
+    display: inline-block;
+    background: #e7f7ed;
+    color: #16733b;
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 8px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 30px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 5px 20px rgba(18,60,105,0.07);
+}
+
+th {
+    background: #123c69;
+    color: white;
+    font-weight: 600;
+    text-align: left;
+    padding: 17px;
+}
+
+td {
+    padding: 15px 17px;
+    border: 1px solid #e1e8f0;
+    color: #48576b;
+    font-size: 14px;
+}
+
+tr:nth-child(even) {
+    background: #f1f6fc;
+}
+
+tr:hover {
+    background: #e5f1ff;
+}
+
+.safety-box {
+    background: #f0f8ff;
+    border-left: 5px solid #2c80c5;
+    border-radius: 8px;
+    padding: 20px;
+    margin: 25px 0;
+}
+
+.safety-box h3 {
+    margin-top: 0;
+    color: #123c69;
+}
+
+.footer {
+    margin-top: 65px;
+    padding: 35px 20px;
+    text-align: center;
+    background: #123c69;
+    border-radius: 12px;
+    color: white;
+}
+
+.footer h3 {
+    color: white;
+    font-size: 22px;
+    margin-bottom: 15px;
+}
+
+.footer p {
+    color: #dceaff;
+    text-align: center;
+    font-size: 14px;
+    margin-bottom: 8px;
+}
+
+.print-btn {
+    display: block;
+    margin: 30px auto;
+    padding: 15px 35px;
+    background: #123c69;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+.print-btn:hover {
+    background: #2476b8;
+    transform: translateY(-3px);
+    box-shadow: 0 8px 20px rgba(18,60,105,0.2);
+}
+
+@media(max-width:768px) {
+    body {
+        padding: 10px;
     }
-  }
 
-  if (rtc.lostPower()) {
-    // Set RTC to the time this sketch was compiled.
-    rtc.adjust(DateTime(F(__DATE__), F(__TIME__)));
-  }
+    .container {
+        padding: 25px 18px;
+        margin: 10px auto;
+    }
 
-  // Create WiFi access point
-  WiFi.softAP(ssid, password);
+    .cover {
+        min-height: 600px;
+        padding: 30px 15px;
+    }
 
-  Serial.println("SMART CURTAIN STARTED");
-  Serial.print("Dashboard IP: ");
-  Serial.println(WiFi.softAPIP());
+    .cover h1 {
+        font-size: 29px;
+    }
 
-  setupWebServer();
+    .cover h2 {
+        font-size: 17px;
+    }
+
+    .members {
+        width: 100%;
+        padding: 20px;
+    }
+
+    .section-title {
+        font-size: 19px;
+    }
+
+    .equipment-gallery {
+        grid-template-columns: 1fr;
+    }
+
+    table {
+        display: block;
+        overflow-x: auto;
+    }
+
+    th, td {
+        padding: 9px 6px;
+        font-size: 12px;
+    }
 }
 
-// MAIN LOOP
-void loop() {
+@media print {
+    @page {
+        size: A4;
+        margin: 15mm;
+    }
 
-  server.handleClient();
+    body {
+        background: white;
+        padding: 0;
+    }
 
-  checkLimitSwitches();
+    .container {
+        width: 100%;
+        max-width: 100%;
+        padding: 0;
+        margin: 0;
+        box-shadow: none;
+        border-radius: 0;
+    }
 
-  automaticControl();
+    .print-btn {
+        display: none !important;
+    }
 
-  delay(20);
+    .cover {
+        min-height: 260mm;
+        page-break-after: always;
+        break-after: page;
+        box-shadow: none;
+    }
+
+    .equipment-card {
+        break-inside: avoid;
+        box-shadow: none;
+    }
+
+    .section-title {
+        break-after: avoid;
+    }
+
+    .footer, th {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    .footer {
+        background: #123c69 !important;
+    }
+
+    th {
+        background: #123c69 !important;
+        color: white !important;
+    }
+
+    tr:nth-child(even) {
+        background: #f1f6fc !important;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
 }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<div class="cover">
+    <h2>PROJECT PROFILE</h2>
+    <h1>SMART CURTAIN SYSTEM</h1>
+    <h2>Automatic Curtain Control Using ESP32 Technology</h2>
+    <p>An Electronic and Smart Home Automation Project</p>
+    <br>
+    <h2>PREPARED BY:</h2>
+
+    <div class="members">
+        <ol>
+            <li>ISHIMWE JENNY</li>
+            <li>UWIZEYIMANA FIETTE</li>
+            <li>BIMENYIMANA BAPTISTE</li>
+            <li>TURAMUTEGEREJE REPONSE</li>
+            <li>NDIZEYE AIME PRINCE</li>
+            <li>MUHORACYEYE ALINE</li>
+        </ol>
+    </div>
+    <h3>2026</h3>
+</div>
+
+<h2 class="section-title">1. INTRODUCTION</h2>
+
+<p>
+In today's rapidly developing world, technology plays an important
+role in improving the way people live and interact with their
+environment. The development of smart home automation systems
+has made it possible to control household devices automatically,
+improving comfort, convenience and energy efficiency.
+</p>
+
+<p>
+The Smart Curtain System is an electronic home automation project
+designed to automatically open and close curtains using modern
+embedded technology. The system is built around an ESP32
+microcontroller, which acts as the main control unit responsible
+for receiving information from sensors, processing data and
+controlling the movement of the curtains.
+</p>
+
+<p>
+The system uses an LDR (Light Dependent Resistor) sensor to detect
+the intensity of natural light and an RTC (Real-Time Clock) module
+to provide accurate time for scheduled operations. Based on the
+detected light intensity and programmed time, the ESP32 sends
+signals to a motor driver, which controls a DC gear motor to open
+or close the curtains automatically.
+</p>
+
+<p>
+Furthermore, the project incorporates a relay module to control
+a lamp, allowing the system to manage natural and artificial
+lighting according to predefined conditions.
+</p>
+
+<p>
+Two limit switches are also installed at the opening and closing
+boundaries of the curtain. They detect when the curtain reaches
+its maximum travel positions and stop the motor to prevent
+mechanical damage.
+</p>
+
+<p>
+The main purpose of this project is to reduce manual curtain
+operation, improve indoor comfort and demonstrate how electronic
+components, microcontrollers and automation technologies can be
+integrated to develop practical smart home solutions.
+</p>
+
+<h2 class="section-title">2. PROBLEM STATEMENT</h2>
+
+<p>
+Traditional curtains require people to open and close them manually.
+This can be inconvenient, especially when people are busy or away
+from home.
+</p>
+
+<p>
+There is a need to control natural lighting and indoor lighting
+more efficiently. In addition, a motor-driven curtain can be damaged
+if it continues moving after reaching its mechanical endpoint.
+</p>
+
+<p>
+This project aims to solve these problems by developing an automatic
+curtain system that responds to light intensity and scheduled time,
+while using limit switches to stop the motor at both endpoints.
+</p>
+
+<h2 class="section-title">3. PROJECT OBJECTIVES</h2>
+
+<h3>3.1 Main Objective</h3>
+<p>
+To design and develop a smart curtain system that automatically
+controls curtains using ESP32, an LDR sensor, an RTC timer and
+limit switches.
+</p>
+
+<h3>3.2 Specific Objectives</h3>
+<ul>
+    <li>To automate opening and closing of curtains.</li>
+    <li>To detect light intensity using an LDR sensor.</li>
+    <li>To control curtain operation using an ESP32.</li>
+    <li>To schedule curtain operation using an RTC timer.</li>
+    <li>To control the motor using a motor driver.</li>
+    <li>To control a lamp through a relay module.</li>
+    <li>To install an open limit switch to stop the motor at the fully open position.</li>
+    <li>To install a close limit switch to stop the motor at the fully closed position.</li>
+    <li>To prevent motor overtravel and mechanical damage.</li>
+    <li>To improve comfort and home automation.</li>
+</ul>
+
+<h2 class="section-title">4. PROJECT COMPONENTS WITH PICTURES</h2>
+
+<div class="equipment-gallery">
+
+    <div class="equipment-card">
+        <img src="https://probots.co.in/pub/media/catalog/product/cache/d8ddd0f9b0cd008b57085cd218b48832/e/s/esp32_wireless_bluetooth_38pin_development_board_with_cp2102_type-c_usb_interface_3_.jpg" alt="ESP32 Board">
+        <h3>1. ESP32 Board</h3>
+        <p>Main controller that manages the smart curtain system.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://quartzcomponents.com/cdn/shop/files/DS3231RTCPreciseReal-TimeClockI2CModule_AT24C323.jpg?v=1742982575" alt="RTC DS3231">
+        <h3>2. RTC Timer (DS3231)</h3>
+        <p>Keeps accurate time for automatic curtain scheduling.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://electrocrea.com/cdn/shop/files/sku_420031_4.jpg?v=1700367994&width=800" alt="LDR Sensor">
+        <h3>3. LDR Sensor</h3>
+        <p>Detects light intensity in the environment.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://cdn.awsli.com.br/78/78150/produto/217642440/modulo_rele_5v_1_canal_optoacoplado_com_borne_kre_2-2f1hpbxoi6.jpg" alt="Relay Module">
+        <h3>4. Relay Module</h3>
+        <p>Controls switching of the lamp ON and OFF.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://cdn.awsli.com.br/800x800/573/573703/produto/31730124/cc55034b90.jpg" alt="Motor Driver">
+        <h3>5. Motor Driver (L298N)</h3>
+        <p>Controls the speed and direction of the DC motor.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://image.made-in-china.com/2f0j00oeBhbvLJwigd/20mm-12V-Electric-DC-Gearbox-Motor-for-Curtain.jpg" alt="DC Motor">
+        <h3>6. DC Gear Motor</h3>
+        <p>Provides movement to open and close the curtain.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/LED_light_bulb.jpg/512px-LED_light_bulb.jpg" alt="LED Lamp">
+        <h3>7. Lamp</h3>
+        <p>Provides artificial lighting controlled by the relay.</p>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://m.media-amazon.com/images/I/61J7gR0fWGL.jpg" alt="Open Limit Switch">
+        <h3>8. Open Limit Switch</h3>
+        <p>Detects when the curtain reaches its fully open position and stops further movement in the opening direction.</p>
+        <span class="safety-label">OPENING SAFETY</span>
+    </div>
+
+    <div class="equipment-card">
+        <img src="https://m.media-amazon.com/images/I/61J7gR0fWGL.jpg" alt="Close Limit Switch">
+        <h3>9. Close Limit Switch</h3>
+        <p>Detects when the curtain reaches its fully closed position and stops further movement in the closing direction.</p>
+        <span class="safety-label">CLOSING SAFETY</span>
+    </div>
+
+</div>
+
+<h2 class="section-title">5. REQUIRED COMPONENTS AND FUNCTIONS</h2>
+
+<table>
+<tr>
+    <th>No.</th>
+    <th>Component</th>
+    <th>Function</th>
+</tr>
+<tr>
+    <td>1</td>
+    <td>ESP32 Board</td>
+    <td>Main controller of the entire system.</td>
+</tr>
+<tr>
+    <td>2</td>
+    <td>RTC Timer (DS3231)</td>
+    <td>Keeps time and controls scheduled operations.</td>
+</tr>
+<tr>
+    <td>3</td>
+    <td>LDR Sensor</td>
+    <td>Detects the intensity of surrounding light.</td>
+</tr>
+<tr>
+    <td>4</td>
+    <td>Relay Module</td>
+    <td>Switches the lamp ON and OFF.</td>
+</tr>
+<tr>
+    <td>5</td>
+    <td>Lamp</td>
+    <td>Provides artificial lighting.</td>
+</tr>
+<tr>
+    <td>6</td>
+    <td>Motor Driver (L298N)</td>
+    <td>Controls the direction and movement of the motor.</td>
+</tr>
+<tr>
+    <td>7</td>
+    <td>DC Gear Motor</td>
+    <td>Moves the curtain open and closed.</td>
+</tr>
+<tr>
+    <td>8</td>
+    <td>Open Limit Switch</td>
+    <td>Stops opening movement when the curtain reaches the open boundary.</td>
+</tr>
+<tr>
+    <td>9</td>
+    <td>Close Limit Switch</td>
+    <td>Stops closing movement when the curtain reaches the closed boundary.</td>
+</tr>
+<tr>
+    <td>10</td>
+    <td>Power Supply</td>
+    <td>Provides electrical power to the system.</td>
+</tr>
+<tr>
+    <td>11</td>
+    <td>Connecting Wires</td>
+    <td>Connects all electronic components.</td>
+</tr>
+</table>
+
+<h2 class="section-title">6. WORKING PRINCIPLE</h2>
+
+<p>The Smart Curtain System operates through the following process:</p>
+
+<ol>
+    <li>The LDR sensor detects surrounding light intensity and sends information to the ESP32.</li>
+    <li>The RTC timer provides the current time to the ESP32 for scheduled curtain operations.</li>
+    <li>The ESP32 processes information from the sensors and the programmed schedule.</li>
+    <li>The ESP32 sends control signals to the L298N motor driver to open or close the curtain.</li>
+    <li>During opening, the curtain moves until it activates the open limit switch.</li>
+    <li>When the open limit switch is activated, the ESP32 stops the motor in the opening direction.</li>
+    <li>During closing, the curtain moves until it activates the close limit switch.</li>
+    <li>When the close limit switch is activated, the ESP32 stops the motor in the closing direction.</li>
+    <li>The relay module switches the lamp ON or OFF according to programmed conditions.</li>
+    <li>The system continues monitoring light intensity, time and limit switch conditions.</li>
+</ol>
+
+<h2 class="section-title">7. SYSTEM FUNCTIONS</h2>
+
+<ul>
+    <li><b>Automatic Curtain Control:</b> Opens and closes curtains based on programmed light and time conditions.</li>
+    <li><b>Light Detection:</b> Detects whether the environment is bright or dark.</li>
+    <li><b>Time Scheduling:</b> Uses the RTC timer to perform operations at selected times.</li>
+    <li><b>Lamp Control:</b> Uses the relay to switch the lamp ON and OFF.</li>
+    <li><b>Motor Control:</b> Uses a motor driver to move the curtain in both directions.</li>
+    <li><b>Open Limit Protection:</b> Stops the motor when the curtain is fully open.</li>
+    <li><b>Close Limit Protection:</b> Stops the motor when the curtain is fully closed.</li>
+    <li><b>Overtravel Protection:</b> Prevents the curtain mechanism from moving beyond its mechanical boundaries.</li>
+</ul>
+
+<h2 class="section-title">8. LIMIT SWITCH SAFETY SYSTEM</h2>
+
+<p>
+The project uses two normally closed (NC) limit switches to
+protect the curtain mechanism. One switch is installed at the
+fully open boundary, while the other is installed at the fully
+closed boundary.
+</p>
+
+<div class="safety-box">
+
+    <h3>Open Limit Switch</h3>
+    <p>
+    When the curtain reaches the fully open position, it presses
+    the open limit switch. The switch signals the ESP32 to stop
+    the motor in the opening direction.
+    </p>
+
+    <h3>Close Limit Switch</h3>
+    <p>
+    When the curtain reaches the fully closed position, it presses
+    the close limit switch. The switch signals the ESP32 to stop
+    the motor in the closing direction.
+    </p>
+
+    <h3>Safety Purpose</h3>
+    <p>
+    These switches prevent unnecessary motor rotation, reduce
+    mechanical stress and protect the curtain system from damage.
+    </p>
+
+</div>
+
+<p>
+The limit switches should also be incorporated into an appropriate
+hardware safety circuit. Their normally closed contacts can be
+used to interrupt the corresponding direction-control circuit.
+The reverse direction must remain available so the curtain can
+move away from an activated endpoint.
+</p>
+
+<h2 class="section-title">9. ADVANTAGES OF THE PROJECT</h2>
+
+<ul>
+    <li>Reduces manual operation of curtains.</li>
+    <li>Improves home comfort and convenience.</li>
+    <li>Supports automatic lighting control.</li>
+    <li>Uses modern ESP32 technology.</li>
+    <li>Can help manage energy consumption.</li>
+    <li>Protects the motor against excessive travel.</li>
+    <li>Reduces possible mechanical damage.</li>
+    <li>Can be expanded with additional smart features.</li>
+</ul>
+
+<h2 class="section-title">10. APPLICATIONS</h2>
+
+<ul>
+    <li>Smart homes.</li>
+    <li>Offices and workplaces.</li>
+    <li>Hotels and guest houses.</li>
+    <li>Schools and classrooms.</li>
+    <li>Conference rooms.</li>
+    <li>Hospitals and other indoor environments.</li>
+</ul>
+
+<h2 class="section-title">11. CONCLUSION</h2>
+
+<p>
+In conclusion, the Smart Curtain System is an innovative
+electronic project that demonstrates the application of
+automation in everyday life.
+</p>
+
+<p>
+By combining ESP32, an RTC timer, LDR sensor, relay, lamp,
+motor driver and two limit switches, the system provides
+automatic curtain and lighting control.
+</p>
+
+<p>
+The two limit switches improve the safety of the system by
+stopping the motor when the curtain reaches its fully open
+or fully closed position.
+</p>
+
+<p>
+The project demonstrates how electronic components and
+embedded systems can be used to develop practical, reliable
+and efficient smart home solutions.
+</p>
+
+<div class="footer">
+    <h3>SMART CURTAIN PROJECT</h3>
+    <p>Prepared by the six project members</p>
+    <p>© 2026 All Rights Reserved</p>
+</div>
+
+</div>
+
+<button class="print-btn" onclick="window.print()">
+    PRINT / SAVE AS PDF
+</button>
+
+</body>
+</html>
